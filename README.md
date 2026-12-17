@@ -1,46 +1,77 @@
 # video-reference
 
-原名 threads-video。把公開影片網址貼給 Codex，或提供本機 MP4，依時間點分析遊戲、特效和介面操作。下載、抽幀和音量分析在本機執行，內容解讀由助理完成。
+English · [繁體中文](README.zh-TW.md)
 
-## 安裝
+A Codex skill for reviewing gameplay, visual effects, and UI recordings. Paste a public Threads link or point Codex at a local MP4. The skill samples frames and audio levels on your machine so Codex can refer to specific moments in its feedback.
 
-需要 Python 3.9+、curl 與 FFmpeg 5.1+。macOS 有 Swift 及 AVFoundation 時可省略 FFmpeg，改用固定 10 幀，沒有聲音分析。其他平台來源另需相容的 yt-dlp。建議使用 Python 3.12。
+> Compare these two clips. When does the enemy’s attack warning become visible in each one? Show the timestamps and keep only the second video.
+
+**Downloaded videos are temporary by default.** Local originals stay untouched. You can ask Codex to save individual clips or confirm each one.
+
+## Install
+
+On macOS, use Git, curl, and Python 3.12. The core script supports Python 3.9+. Run these commands in a shell.
 
 ```sh
-git clone https://github.com/aaa913121/video-reference.git ~/.codex/skills/video-reference
-python3 -m pip install imageio-ffmpeg yt-dlp
+skills="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$skills"
+git clone https://github.com/aaa913121/video-reference.git "$skills/video-reference"
+cd "$skills/video-reference"
+python3 scripts/fetch.py --help
 ```
 
-第二行適合在虛擬環境使用，已有 FFmpeg 和 yt-dlp 可省略。Windows 請用對應的 Python 啟動指令並將專案放在使用者的 .codex/skills 下。自訂 CODEX_HOME 時請改用其 skills 目錄。舊版使用者可把既有安裝目錄改名，再更新 Git remote 與拉取 main。若需要舊指令，可把 compatibility/threads-video 連結為技能根目錄下的 threads-video。開啟新對話後可直接貼連結，或指定 $video-reference。
+Start a new Codex conversation and paste a link, or invoke `$video-reference` explicitly. On a Mac with Swift and AVFoundation, the fallback samples up to 10 frames without audio analysis.
 
-## 要保留影片嗎？
-
-預設不保留。可以直接說「比較這兩段，只保留第二支」或「下載前逐支問我」。已保存的原片不受快取清理影響。
-
-在專案目錄使用下列指令，把 URL、ID 換成實際值。
+For scene detection and audio levels, install FFmpeg 5.1+ on your PATH. Additional sites require yt-dlp. Alternatively, install both tools in the dedicated environment the skill checks automatically. The path retains the original project name, `threads-video`. Skip this step if both tools are already available.
 
 ```sh
-python3 scripts/fetch.py URL
-python3 scripts/fetch.py --ask URL1 URL2
-python3 scripts/fetch.py --keep --output ./references URL
+venv="$HOME/.local/share/threads-video/venv"
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install imageio-ffmpeg yt-dlp
+```
+
+Upgrading from `threads-video`? Rename your old checkout to `video-reference`, update its Git remote to the URL above, and pull `main`. For the old command, link [the compatibility skill](compatibility/threads-video/SKILL.md) into your skills directory as `threads-video`.
+
+## What works
+
+| Input | Availability |
+| --- | --- |
+| Public Threads posts and share links | Tested on macOS. Uses MP4 sources exposed by the public embed. |
+| Local MP4 files | Tested on macOS. Only a temporary copy is processed. |
+| X, Instagram, YouTube and Shorts | Experimental. Requires a public single-file HTTPS MP4 accessible to yt-dlp. |
+
+Windows and Linux still need end-to-end testing. Downloads target a 300 MiB limit per clip. FFmpeg analysis accepts up to 10 minutes. Login-only content, livestreams, playlists, and separate audio/video streams are unsupported.
+
+## Run from the terminal
+
+Run from the project directory. Replace URL placeholders with quoted links and ID with a session value from the JSON output.
+
+```sh
+python3 scripts/fetch.py 'URL'
+python3 scripts/fetch.py --ask 'URL1' 'URL2'
+python3 scripts/fetch.py --keep --output ./references 'URL'
 python3 scripts/fetch.py --local ./before.mp4 ./after.mp4
 python3 scripts/fetch.py --finish ID
 ```
 
-| 選項 | 行為 |
+| Option | File handling |
 | --- | --- |
-| 預設或 --discard | 抽幀後移除下載的 MP4，保留暫存圖片供查看 |
-| --keep | 另存至 ~/Downloads/video-reference，或用 --output 指定資料夾 |
-| --ask | 終端機逐支確認，空白或無輸入視為不保存 |
-| --session | 暫留工作影片供補抽或試看。用完以 --finish 釋放 |
-| --local | 只處理副本，原始 MP4 不變 |
-| --finish ID | 清理這筆 JSON 的 session 對應工作目錄，不接受任意路徑 |
+| Default or `--discard` | Remove downloaded MP4s after sampling. Keep temporary frames for review. |
+| `--ask` | Prompt for each downloaded clip. Empty input means discard. |
+| `--keep` | Save a copy under `~/Downloads/video-reference` or the directory given by `--output`. |
+| `--session` | Retain working videos for closer inspection until cleanup. |
+| `--finish ID` | Remove one managed session, including its frames. Saved copies stay in place. |
 
-助理看完即清理。直接跑 CLI 請自行執行 --finish，超過 24 小時的工作目錄會在下次分析時清理。不是背景排程。強制中斷可能留下暫存，舊版無標記目錄不會自動刪除。
+Codex is instructed to finish sessions after review. When running the CLI yourself, run `--finish` for each session. The next analysis removes managed sessions older than 24 hours. No background cleanup runs, and unmarked folders from older versions are left alone.
 
-## 來源與輸出
+## Read the results
 
-- Threads 公開貼文與分享短網址使用嵌入頁。X、Instagram、YouTube 透過 yt-dlp 嘗試取得一支 HTTPS 單檔 MP4，不支援登入、直播、播放清單、分離影音或受限內容。這些額外平台仍待實站驗證。
-- 每支下載目標上限 300 MiB，FFmpeg 分析最長 10 分鐘。按輸入順序每行輸出一筆 JSON，請檢查 error、status 和 clips。每支影片含 frames 的實際時間與路徑。基礎 10 個時間點，加上最多 8 個場景候選點前後的畫面，極短片可能較少。每 0.1 秒估算音量，volume_onsets 提示音量突增，不判定音源。
-- 如已有 whisper.cpp 的 whisper-cli 和本機多語 GGML 模型，可加 --model /path/to/model.bin 產生帶時間戳的 speech。未安裝時不會自行下載。只使用有權處理的內容。助理讀取的影格和文字會依所用服務處理。
-- 驗證可執行 `python3 -m unittest discover -s tests`。程式提供本機影片分析，操作錄影與專案比對由助理搭配各專案工具完成。
+The CLI prints one JSON object per input. Check `error`, `status`, and each entry in `clips`. Codex interprets the evidence when you use the skill.
+
+- **Frames** include file paths and timestamps in seconds. FFmpeg samples 10 evenly spaced points and adds frames around up to 8 possible scene changes. Short clips may yield fewer frames.
+- **Audio** uses 0.1-second windows. `volume_onsets` marks sudden increases in volume. Identifying the sound requires listening.
+- **Optional speech** requires whisper.cpp’s `whisper-cli` and a local multilingual GGML model. Pass `--model /path/to/model.bin` for timestamped `speech`. The skill does not download models. Real-model validation is pending.
+
+Use only content you have permission to process. Media preparation runs locally. Frames and text shared with Codex are processed by the service you use.
+
+Run `python3 -m unittest discover -s tests` to verify the installation. See [planned work](TODO.md).
