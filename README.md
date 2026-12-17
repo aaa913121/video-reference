@@ -1,30 +1,46 @@
-# threads-video
+# video-reference
 
-讓 Codex 在收到 Threads 連結時，自動檢查公開影片、下載到 Mac 暫存目錄，並根據帶時間點的畫面回答問題。支援單篇貼文和多個分享短網址。
+原名 threads-video。把公開影片網址貼給 Codex，或提供本機 MP4，依時間點分析遊戲、特效和介面操作。下載、抽幀和音量分析在本機執行，內容解讀由助理完成。
 
 ## 安裝
 
-需要 macOS、Python 3.9 以上、curl、Swift 和 macOS SDK（Xcode Command Line Tools）。無需第三方 Python 套件。
+需要 Python 3.9+、curl 與 FFmpeg 5.1+。macOS 有 Swift 及 AVFoundation 時可省略 FFmpeg，改用固定 10 幀，沒有聲音分析。其他平台來源另需相容的 yt-dlp。建議使用 Python 3.12。
 
 ```sh
-mkdir -p ~/.codex/skills
-git clone https://github.com/aaa913121/threads-video.git ~/.codex/skills/threads-video
+git clone https://github.com/aaa913121/video-reference.git ~/.codex/skills/video-reference
+python3 -m pip install imageio-ffmpeg yt-dlp
 ```
 
-開新對話，貼上 Threads 連結，或輸入「$threads-video 幫我比較這兩段遊戲影片的鏡頭和特效」並附上連結。若自訂 CODEX_HOME，請改用該目錄下的 skills。自動選用由 Codex 判斷，網路權限仍由執行環境控制。
+第二行適合在虛擬環境使用，已有 FFmpeg 和 yt-dlp 可省略。Windows 請用對應的 Python 啟動指令並將專案放在使用者的 .codex/skills 下。自訂 CODEX_HOME 時請改用其 skills 目錄。舊版使用者可把既有安裝目錄改名，再更新 Git remote 與拉取 main。若需要舊指令，可把 compatibility/threads-video 連結為技能根目錄下的 threads-video。開啟新對話後可直接貼連結，或指定 $video-reference。
 
-## 單獨使用腳本
+## 要保留影片嗎？
 
-在專案目錄執行，將範例替換為公開貼文網址。
+預設不保留。可以直接說「比較這兩段，只保留第二支」或「下載前逐支問我」。已保存的原片不受快取清理影響。
+
+在專案目錄使用下列指令，把 URL、ID 換成實際值。
 
 ```sh
-python3 scripts/fetch.py 'https://www.threads.com/@example/post/EXAMPLE' 'https://www.threads.com/share/EXAMPLE'
-swift scripts/frames.swift '/path/to/1.mp4' 0.4 0.5 0.6
-python3 -m unittest discover -s tests
+python3 scripts/fetch.py URL
+python3 scripts/fetch.py --ask URL1 URL2
+python3 scripts/fetch.py --keep --output ./references URL
+python3 scripts/fetch.py --local ./before.mp4 ./after.mp4
+python3 scripts/fetch.py --finish ID
 ```
 
-每篇輸出一行 JSON，含輸入順序、暫存目錄、可取得的貼文摘要和影片資料。每支影片預設取 10 個等距時點，記錄實際解碼時間、JPEG 路徑、片長、標稱幀率及是否有音軌。腳本負責擷取，由支援看圖的助理解讀。腳本不轉錄音訊。請檢查每篇及各支影片的 error 或 status。
+| 選項 | 行為 |
+| --- | --- |
+| 預設或 --discard | 抽幀後移除下載的 MP4，保留暫存圖片供查看 |
+| --keep | 另存至 ~/Downloads/video-reference，或用 --output 指定資料夾 |
+| --ask | 終端機逐支確認，空白或無輸入視為不保存 |
+| --session | 暫留工作影片供補抽或試看。用完以 --finish 釋放 |
+| --local | 只處理副本，原始 MP4 不變 |
+| --finish ID | 清理這筆 JSON 的 session 對應工作目錄，不接受任意路徑 |
 
-## 限制與隱私
+助理看完即清理。直接跑 CLI 請自行執行 --finish，超過 24 小時的工作目錄會在下次分析時清理。不是背景排程。強制中斷可能留下暫存，舊版無標記目錄不會自動刪除。
 
-僅擷取 Threads 公開頁面及嵌入頁列出的 MP4，每支下載上限設定為 300 MiB。登入限制、地區、平台改版、輪播或串流格式可能導致部分內容缺失。工具不使用瀏覽器登入資訊。影片與抽幀留在本機暫存目錄，未設定自動清除時間。交給助理檢視的影格會依所用服務的資料處理方式傳送。請只處理有權使用的內容，分享紀錄前移除私人路徑和貼文資料。
+## 來源與輸出
+
+- Threads 公開貼文與分享短網址使用嵌入頁。X、Instagram、YouTube 透過 yt-dlp 嘗試取得一支 HTTPS 單檔 MP4，不支援登入、直播、播放清單、分離影音或受限內容。這些額外平台仍待實站驗證。
+- 每支下載目標上限 300 MiB，FFmpeg 分析最長 10 分鐘。按輸入順序每行輸出一筆 JSON，請檢查 error、status 和 clips。每支影片含 frames 的實際時間與路徑。基礎 10 個時間點，加上最多 8 個場景候選點前後的畫面，極短片可能較少。每 0.1 秒估算音量，volume_onsets 提示音量突增，不判定音源。
+- 如已有 whisper.cpp 的 whisper-cli 和本機多語 GGML 模型，可加 --model /path/to/model.bin 產生帶時間戳的 speech。未安裝時不會自行下載。只使用有權處理的內容。助理讀取的影格和文字會依所用服務處理。
+- 驗證可執行 `python3 -m unittest discover -s tests`。程式提供本機影片分析，操作錄影與專案比對由助理搭配各專案工具完成。
